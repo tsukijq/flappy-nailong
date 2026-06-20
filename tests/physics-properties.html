@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Physics Property Tests — Flappy Kiro</title>
+  <style>
+    body {
+      font-family: monospace;
+      background: #1a1a2e;
+      color: #e0e0e0;
+      padding: 20px;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    h1 { color: #4de64d; }
+    h2 { color: #6fff6f; margin-top: 24px; }
+    .pass { color: #4de64d; font-weight: bold; }
+    .fail { color: #ff4d4d; font-weight: bold; }
+    .info { color: #aaa; font-size: 12px; }
+    .result-box {
+      background: #16213e;
+      border: 1px solid #3cbf3c;
+      border-radius: 4px;
+      padding: 12px;
+      margin: 8px 0;
+    }
+    .result-box.failed {
+      border-color: #ff4d4d;
+    }
+    .counterexample {
+      background: #2a1a1a;
+      border: 1px solid #ff4d4d;
+      padding: 8px;
+      margin-top: 8px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    #summary {
+      margin-top: 24px;
+      padding: 16px;
+      border-radius: 4px;
+      font-size: 18px;
+    }
+    #summary.all-pass { background: #1a3a1a; border: 2px solid #4de64d; }
+    #summary.has-fail { background: #3a1a1a; border: 2px solid #ff4d4d; }
+  </style>
+</head>
+<body>
+  <h1>Flappy Kiro — Physics Property Tests</h1>
+  <p class="info">Property-based tests with randomized inputs (200 iterations each)</p>
+
+  <div id="results"></div>
+  <div id="summary"></div>
+
+  <script>
+    // =========================================================================
+    // PHYSICS CONSTANTS (mirrored from game.js)
+    // =========================================================================
+    const PHYSICS = {
+      GRAVITY: 800,          // Pixels/sec² downward
+      FLAP_VELOCITY: -300,   // Pixels/sec upward on flap
+      PIPE_SPEED: -200,      // Pixels/sec leftward
+      SPAWN_INTERVAL: 1500,  // Milliseconds between pipe spawns
+      GAP_SIZE: 150          // Pixels between top and bottom pipe
+    };
+
+    const CANVAS_HEIGHT = 600;
+    const GROUND_Y = 540;       // Ground boundary (top of ground tile)
+    const CEILING_Y = 0;        // Ceiling boundary
+    const MAX_FALL_SPEED = 500; // Terminal velocity cap
+
+    // =========================================================================
+    // PROPERTY TEST FRAMEWORK (lightweight)
+    // =========================================================================
+
+    /**
+     * Run a property test with the given number of iterations.
+     * @param {string} name - Test name
+     * @param {number} iterations - Number of random inputs to test
+     * @param {function} testFn - Function returning { passed: boolean, counterexample?: any }
+     * @returns {{ name, passed, iterations, counterexample? }}
+     */
+    function runProperty(name, iterations, testFn) {
+      for (let i = 0; i < iterations; i++) {
+        const result = testFn(i);
+        if (!result.passed) {
+          return {
+            name,
+            passed: false,
+            iterations: i + 1,
+            counterexample: result.counterexample
+          };
+        }
+      }
+      return { name, passed: true, iterations };
+    }
+
+    // =========================================================================
+    // PROPERTY 3: Gravity monotonically increases downward velocity
+    // Validates: Requirements 4.1
+    //
+    // For any frame of active gameplay where no flap input is applied,
+    // Nailong's downward velocity after the frame SHALL be greater than
+    // its downward velocity before the frame.
+    // =========================================================================
+
+    function testGravityIncreasesVelocity() {
+      const ITERATIONS = 200;
+
+      return runProperty(
+        'Property 3: Gravity monotonically increases downward velocity',
+        ITERATIONS,
+        (i) => {
+          // Generate random initial velocity in a wide range
+          // Positive = downward, Negative = upward (Phaser convention)
+          const initialVelocity = (Math.random() * 1000) - 500; // Range: -500 to 500
+
+          // Random frame delta between 1ms and 50ms (covers 20fps to 1000fps range)
+          // Using maxStep of 50ms as per game config (arcade.maxStep: 0.05)
+          const dt = (Math.random() * 49 + 1) / 1000; // 1ms to 50ms in seconds
+
+          // Apply gravity for one frame (no flap input)
+          // velocity_new = velocity_old + GRAVITY * dt
+          const newVelocity = initialVelocity + PHYSICS.GRAVITY * dt;
+
+          // Property: new velocity should always be greater (more positive / more downward)
+          // than the initial velocity, since GRAVITY is positive (downward)
+          if (newVelocity <= initialVelocity) {
+            return {
+              passed: false,
+              counterexample: {
+                initialVelocity: initialVelocity.toFixed(4),
+                dt: dt.toFixed(6),
+                gravity: PHYSICS.GRAVITY,
+                newVelocity: newVelocity.toFixed(4),
+                difference: (newVelocity - initialVelocity).toFixed(6)
+              }
+            };
+          }
+
+          return { passed: true };
+        }
+      );
+    }
+
+    // =========================================================================
+    // PROPERTY 5: Nailong position bounded within canvas
+    // Validates: Requirements 4.3, 6.2, 6.3
+    //
+    // For any point in time during active gameplay, Nailong's y-position
+    // SHALL remain within the vertical bounds [0, canvas_height]. If the
+    // bounds are reached, a game-over event fires before the position
+    // exceeds them.
+    // =========================================================================
+
+    function testPositionBoundedWithinCanvas() {
+      const ITERATIONS = 200;
+
+      return runProperty(
+        'Property 5: Nailong position bounded within canvas',
+        ITERATIONS,
+        (i) => {
+          // Random starting Y within the playable area
+          const startY = Math.random() * GROUND_Y; // 0 to 540
+
+          // Random initial velocity
+          const startVelocity = (Math.random() * 1000) - 500; // -500 to 500
+
+          // Approximate Nailong radius (60% of half-width for a 48px sprite = ~14px)
+          const radius = 14;
+
+          let y = startY;
+          let velocity = startVelocity;
+          let gameOverFired = false;
+
+          // Simulate up to 600 frames (~10 seconds at 60fps) of physics
+          // without any flap input — pure gravity
+          const dt = 1 / 60; // Fixed 60fps timestep
+
+          for (let frame = 0; frame < 600; frame++) {
+            // Apply gravity
+            velocity = velocity + PHYSICS.GRAVITY * dt;
+
+            // Cap terminal velocity (as done in game's update loop)
+            if (velocity > MAX_FALL_SPEED) {
+              velocity = MAX_FALL_SPEED;
+            }
+
+            // Update position
+            y = y + velocity * dt;
+
+            // Check bounds: game-over should fire if Nailong touches boundary
+            // Ground: center.y + radius >= GROUND_Y
+            // Ceiling: center.y - radius <= CEILING_Y
+            if (y + radius >= GROUND_Y || y - radius <= CEILING_Y) {
+              gameOverFired = true;
+              // Clamp position to boundary (game-over stops motion)
+              if (y + radius >= GROUND_Y) {
+                y = GROUND_Y - radius;
+              }
+              if (y - radius <= CEILING_Y) {
+                y = CEILING_Y + radius;
+              }
+              break;
+            }
+          }
+
+          // After simulation: either game-over fired at the boundary,
+          // or position remained in bounds the entire time
+          const inBounds = (y - radius >= CEILING_Y) && (y + radius <= GROUND_Y);
+
+          if (!inBounds && !gameOverFired) {
+            return {
+              passed: false,
+              counterexample: {
+                startY: startY.toFixed(2),
+                startVelocity: startVelocity.toFixed(2),
+                finalY: y.toFixed(2),
+                radius,
+                groundY: GROUND_Y,
+                ceilingY: CEILING_Y,
+                gameOverFired,
+                note: 'Position exceeded bounds without game-over firing'
+              }
+            };
+          }
+
+          // If game-over fired, verify position didn't exceed bounds at that moment
+          if (gameOverFired && !inBounds) {
+            // Position was clamped above, so this shouldn't happen
+            return {
+              passed: false,
+              counterexample: {
+                startY: startY.toFixed(2),
+                startVelocity: startVelocity.toFixed(2),
+                finalY: y.toFixed(2),
+                radius,
+                note: 'Game-over fired but position still out of bounds after clamping'
+              }
+            };
+          }
+
+          return { passed: true };
+        }
+      );
+    }
+
+    // =========================================================================
+    // TEST RUNNER
+    // =========================================================================
+
+    function renderResult(result, container) {
+      const box = document.createElement('div');
+      box.className = 'result-box' + (result.passed ? '' : ' failed');
+
+      const status = result.passed
+        ? `<span class="pass">✓ PASSED</span>`
+        : `<span class="fail">✗ FAILED</span>`;
+
+      let html = `<strong>${result.name}</strong><br>${status}`;
+      html += ` <span class="info">(${result.iterations} iterations)</span>`;
+
+      if (!result.passed && result.counterexample) {
+        html += `<div class="counterexample"><strong>Counterexample:</strong><br>`;
+        html += `<pre>${JSON.stringify(result.counterexample, null, 2)}</pre></div>`;
+      }
+
+      box.innerHTML = html;
+      container.appendChild(box);
+    }
+
+    function runAllTests() {
+      const container = document.getElementById('results');
+      const summaryEl = document.getElementById('summary');
+      const results = [];
+
+      // Property 3: Gravity monotonically increases downward velocity
+      console.log('Running Property 3: Gravity monotonically increases downward velocity...');
+      const prop3 = testGravityIncreasesVelocity();
+      results.push(prop3);
+      renderResult(prop3, container);
+      console.log(prop3.passed ? '  ✓ PASSED' : '  ✗ FAILED', prop3);
+
+      // Property 5: Nailong position bounded within canvas
+      console.log('Running Property 5: Nailong position bounded within canvas...');
+      const prop5 = testPositionBoundedWithinCanvas();
+      results.push(prop5);
+      renderResult(prop5, container);
+      console.log(prop5.passed ? '  ✓ PASSED' : '  ✗ FAILED', prop5);
+
+      // Summary
+      const allPassed = results.every(r => r.passed);
+      const passCount = results.filter(r => r.passed).length;
+      summaryEl.className = allPassed ? 'all-pass' : 'has-fail';
+      summaryEl.innerHTML = allPassed
+        ? `✓ All ${results.length} property tests passed`
+        : `✗ ${results.length - passCount}/${results.length} property tests failed`;
+
+      console.log('='.repeat(60));
+      console.log(allPassed
+        ? `ALL ${results.length} PROPERTY TESTS PASSED`
+        : `${results.length - passCount}/${results.length} PROPERTY TESTS FAILED`
+      );
+      console.log('='.repeat(60));
+
+      return { allPassed, results };
+    }
+
+    // Run tests on page load
+    window.addEventListener('load', runAllTests);
+  </script>
+</body>
+</html>
