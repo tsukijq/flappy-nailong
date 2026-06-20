@@ -12,6 +12,7 @@ class BootScene extends Phaser.Scene {
   create() {
     this.generateCityTexture();
     this.generateGroundTexture();
+    this.generatePipeBodyTexture();
     this.scene.start('PlayScene');
   }
 
@@ -36,6 +37,15 @@ class BootScene extends Phaser.Scene {
     graphics.fillStyle(0x8b5e3c);
     graphics.fillRect(0, 8, 400, 52);
     graphics.generateTexture('ground-texture', 400, 60);
+    graphics.destroy();
+  }
+
+  generatePipeBodyTexture() {
+    // 1x1 transparent texture used as a valid key for invisible physics bodies
+    const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+    graphics.fillStyle(0x000000, 0);
+    graphics.fillRect(0, 0, 1, 1);
+    graphics.generateTexture('pipe-body', 1, 1);
     graphics.destroy();
   }
 }

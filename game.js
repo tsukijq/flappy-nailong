@@ -15,8 +15,7 @@ const config = {
     default: 'arcade',
     arcade: {
       gravity: { y: PHYSICS.GRAVITY },
-      debug: false,
-      maxStep: 0.05
+      debug: false
     }
   },
   scene: [BootScene, PlayScene, GameOverScene],

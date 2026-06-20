@@ -1,6 +1,6 @@
-# Flappy Kiro
+# Flappy Nailong
 
-Initial folder containing support resources for the Flappy Kiro game.
+Initial folder containing support resources for the Flappy Nailong game.
 
 ## Example UI
 

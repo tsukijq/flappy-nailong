@@ -40,6 +40,7 @@ class PlayScene extends Phaser.Scene {
     if (time - this.lastTrailTime > 80) {
       this.lastTrailTime = time;
       const trail = this.trailSprites[this.trailIndex];
+      this.tweens.killTweensOf(trail);
       trail.setPosition(this.nailong.x, this.nailong.y);
       trail.setAlpha(0.4);
       trail.setAngle(this.nailong.angle);
@@ -61,19 +62,42 @@ class PlayScene extends Phaser.Scene {
   // --- Task 5.1: 3-layer parallax background ---
 
   setupBackground() {
-    // Sky gradient (far layer, depth 0)
+    // Sky gradient (far layer, depth 0) — drawn once as a static Graphics
     const sky = this.add.graphics();
-    sky.fillGradientStyle(0x1a1a2e, 0x1a1a2e, 0x16213e, 0x16213e);
+    sky.fillGradientStyle(0x1a1a2e, 0x1a1a2e, 0x16213e, 0x16213e, 1);
     sky.fillRect(0, 0, 400, 600);
     sky.setDepth(0);
 
-    // City silhouette (mid layer, depth 1)
+    // Clouds — semi-transparent, at varying depths and speeds
+    this.clouds = [];
+    const cloudConfigs = [
+      { y: 60, w: 80, h: 24, alpha: 0.15, speed: 12 },
+      { y: 130, w: 60, h: 18, alpha: 0.2, speed: 18 },
+      { y: 90, w: 100, h: 28, alpha: 0.12, speed: 10 },
+      { y: 200, w: 70, h: 20, alpha: 0.25, speed: 25 },
+      { y: 160, w: 50, h: 16, alpha: 0.18, speed: 22 },
+      { y: 250, w: 90, h: 22, alpha: 0.1, speed: 8 },
+    ];
+    for (const cfg of cloudConfigs) {
+      const cloud = this.add.graphics();
+      cloud.fillStyle(0xffffff);
+      cloud.fillEllipse(cfg.w * 0.5, cfg.h * 0.5, cfg.w, cfg.h);
+      cloud.fillEllipse(cfg.w * 0.3, cfg.h * 0.4, cfg.w * 0.6, cfg.h * 0.8);
+      cloud.fillEllipse(cfg.w * 0.7, cfg.h * 0.45, cfg.w * 0.5, cfg.h * 0.7);
+      cloud.setAlpha(cfg.alpha);
+      cloud.setDepth(0.5);
+      cloud.x = Math.random() * 500;
+      cloud.y = cfg.y;
+      this.clouds.push({ gfx: cloud, speed: cfg.speed, width: cfg.w });
+    }
+
+    // City silhouette (mid layer, depth 1) — use cached texture from BootScene
     this.cityLayer = this.add.tileSprite(0, 0, 800, 600, 'city-silhouette');
     this.cityLayer.setOrigin(0, 0);
-    this.cityLayer.setDepth(1);
     this.cityLayer.setAlpha(0.7);
+    this.cityLayer.setDepth(1);
 
-    // Ground (near layer, depth 2)
+    // Ground strip (near layer, depth 2) — use cached texture from BootScene
     this.groundLayer = this.add.tileSprite(0, 540, 400, 60, 'ground-texture');
     this.groundLayer.setOrigin(0, 0);
     this.groundLayer.setDepth(2);
@@ -81,6 +105,15 @@ class PlayScene extends Phaser.Scene {
 
   scrollBackground(delta) {
     const dt = delta / 1000;
+    // Scroll clouds at their individual speeds
+    for (const cloud of this.clouds) {
+      cloud.gfx.x -= cloud.speed * dt;
+      // Wrap around when fully off-screen left
+      if (cloud.gfx.x < -cloud.width) {
+        cloud.gfx.x = 400 + Math.random() * 100;
+      }
+    }
+    // Scroll TileSprites for seamless parallax
     this.cityLayer.tilePositionX += Math.abs(PHYSICS.PIPE_SPEED) * 0.5 * dt;
     this.groundLayer.tilePositionX += Math.abs(PHYSICS.PIPE_SPEED) * dt;
   }
@@ -297,9 +330,10 @@ class PlayScene extends Phaser.Scene {
   setupPipes() {
     this.pipeGroup = this.physics.add.group();
     this.pipes = [];
-    this.lastSpawnTime = 0;
+    this.lastSpawnTime = Number.MAX_SAFE_INTEGER;
 
-    // Task 9.1: Add overlap detection between Nailong and pipe group
+    // Collision detection between Nailong and pipe group (overlap, not collider,
+    // to avoid physical separation forces — game-over triggers immediately)
     this.physics.add.overlap(
       this.nailong,
       this.pipeGroup,
@@ -347,14 +381,14 @@ class PlayScene extends Phaser.Scene {
     bottomPipeGfx.setDepth(3);
 
     // Create invisible physics bodies for collision detection
-    const topBody = this.physics.add.sprite(pipeX + PIPE_WIDTH / 2, gapTop / 2, null);
+    const topBody = this.physics.add.sprite(pipeX + PIPE_WIDTH / 2, gapTop / 2, 'pipe-body');
     topBody.setVisible(false);
     topBody.body.setSize(PIPE_WIDTH, gapTop);
     topBody.body.allowGravity = false;
     topBody.body.velocity.x = PHYSICS.PIPE_SPEED;
     topBody.body.immovable = true;
 
-    const bottomBody = this.physics.add.sprite(pipeX + PIPE_WIDTH / 2, gapBottom + (540 - gapBottom) / 2, null);
+    const bottomBody = this.physics.add.sprite(pipeX + PIPE_WIDTH / 2, gapBottom + (540 - gapBottom) / 2, 'pipe-body');
     bottomBody.setVisible(false);
     bottomBody.body.setSize(PIPE_WIDTH, 540 - gapBottom);
     bottomBody.body.allowGravity = false;
@@ -401,8 +435,10 @@ class PlayScene extends Phaser.Scene {
       pipe.bottomGfx.x = pipe.bottomBody.x - pipe.width / 2;
       pipe.x = pipe.topBody.x - pipe.width / 2;
 
-      // Check if off-screen and destroy
+      // Check if off-screen and destroy (kill tweens first to avoid errors)
       if (PipeManager.isPipeOffscreen(pipe)) {
+        this.tweens.killTweensOf(pipe.topGfx);
+        this.tweens.killTweensOf(pipe.bottomGfx);
         pipe.topGfx.destroy();
         pipe.bottomGfx.destroy();
         pipe.topBody.destroy();
