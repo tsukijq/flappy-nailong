@@ -16,7 +16,16 @@ class PlayScene extends Phaser.Scene {
   }
 
   update(time, delta) {
-    if (!this.isPlaying) return;
+    // Always animate clouds for atmosphere (even on start screen)
+    this.scrollClouds(delta);
+
+    if (!this.isPlaying) {
+      // Slow ambient parallax on start screen
+      const dt = delta / 1000;
+      this.cityLayer.tilePositionX += 15 * dt;
+      return;
+    }
+
     this.scrollBackground(delta);
 
     // Pipe spawning and cleanup
@@ -28,7 +37,7 @@ class PlayScene extends Phaser.Scene {
       this.nailong.body.velocity.y = 500;
     }
 
-    // --- Task 6.2: Falling tilt (only when flap tween is NOT active) ---
+    // Falling tilt (only when flap tween is NOT active)
     if (!this.flapTweenActive) {
       const velocityY = this.nailong.body.velocity.y;
       const fallRatio = Phaser.Math.Clamp(velocityY / 500, 0, 1);
@@ -36,7 +45,7 @@ class PlayScene extends Phaser.Scene {
       this.nailong.angle = Phaser.Math.Linear(this.nailong.angle, targetAngle, 0.1);
     }
 
-    // --- Task 6.3: Trail effect ---
+    // Trail effect
     if (time - this.lastTrailTime > 80) {
       this.lastTrailTime = time;
       const trail = this.trailSprites[this.trailIndex];
@@ -44,117 +53,140 @@ class PlayScene extends Phaser.Scene {
       trail.setPosition(this.nailong.x, this.nailong.y);
       trail.setAlpha(0.4);
       trail.setAngle(this.nailong.angle);
+      trail.setVisible(true);
       this.tweens.add({
         targets: trail,
         alpha: 0,
-        duration: 300
+        duration: 300,
+        onComplete: () => trail.setVisible(false)
       });
       this.trailIndex = (this.trailIndex + 1) % 5;
     }
 
-    // Task 9.3: Check scoring each frame
+    // Check scoring each frame
     this.checkScore();
 
     // Safety net boundary check
     this.checkBoundaryCollision();
   }
 
-  // --- Task 5.1: 3-layer parallax background ---
+  // =========================================================================
+  // BACKGROUND
+  // =========================================================================
 
   setupBackground() {
-    // Sky gradient (far layer, depth 0) — drawn once as a static Graphics
+    // Sky gradient (far layer, depth 0)
     const sky = this.add.graphics();
     sky.fillGradientStyle(0x1a1a2e, 0x1a1a2e, 0x16213e, 0x16213e, 1);
     sky.fillRect(0, 0, 400, 600);
     sky.setDepth(0);
 
-    // Clouds — semi-transparent, at varying depths and speeds
+    // Stars — tiny dots in the upper sky for nighttime atmosphere
+    const stars = this.add.graphics();
+    stars.setDepth(0.1);
+    for (let i = 0; i < 30; i++) {
+      const sx = Math.random() * 400;
+      const sy = Math.random() * 300;
+      const size = Math.random() < 0.3 ? 2 : 1;
+      const alpha = 0.3 + Math.random() * 0.5;
+      stars.fillStyle(0xffffff, alpha);
+      stars.fillRect(sx, sy, size, size);
+    }
+
+    // Clouds — soft white circles at varying depths and speeds
     this.clouds = [];
     const cloudConfigs = [
-      { y: 60, w: 80, h: 24, alpha: 0.15, speed: 12 },
-      { y: 130, w: 60, h: 18, alpha: 0.2, speed: 18 },
-      { y: 90, w: 100, h: 28, alpha: 0.12, speed: 10 },
-      { y: 200, w: 70, h: 20, alpha: 0.25, speed: 25 },
-      { y: 160, w: 50, h: 16, alpha: 0.18, speed: 22 },
-      { y: 250, w: 90, h: 22, alpha: 0.1, speed: 8 },
+      { y: 60, r: 20, alpha: 0.12, speed: 12 },
+      { y: 130, r: 14, alpha: 0.18, speed: 18 },
+      { y: 90, r: 24, alpha: 0.1, speed: 10 },
+      { y: 200, r: 16, alpha: 0.2, speed: 25 },
+      { y: 160, r: 12, alpha: 0.15, speed: 22 },
+      { y: 250, r: 18, alpha: 0.08, speed: 8 },
     ];
     for (const cfg of cloudConfigs) {
       const cloud = this.add.graphics();
-      cloud.fillStyle(0xffffff);
-      cloud.fillEllipse(cfg.w * 0.5, cfg.h * 0.5, cfg.w, cfg.h);
-      cloud.fillEllipse(cfg.w * 0.3, cfg.h * 0.4, cfg.w * 0.6, cfg.h * 0.8);
-      cloud.fillEllipse(cfg.w * 0.7, cfg.h * 0.45, cfg.w * 0.5, cfg.h * 0.7);
+      cloud.fillStyle(0xffffff, 1);
+      // Draw soft cloud blob with overlapping circles
+      cloud.fillCircle(0, 0, cfg.r);
+      cloud.fillCircle(cfg.r * 0.8, -cfg.r * 0.2, cfg.r * 0.7);
+      cloud.fillCircle(-cfg.r * 0.6, cfg.r * 0.1, cfg.r * 0.6);
       cloud.setAlpha(cfg.alpha);
       cloud.setDepth(0.5);
       cloud.x = Math.random() * 500;
       cloud.y = cfg.y;
-      this.clouds.push({ gfx: cloud, speed: cfg.speed, width: cfg.w });
+      this.clouds.push({ gfx: cloud, speed: cfg.speed, width: cfg.r * 3 });
     }
 
-    // City silhouette (mid layer, depth 1) — use cached texture from BootScene
+    // City silhouette (mid layer, depth 1) — cached TileSprite from BootScene
     this.cityLayer = this.add.tileSprite(0, 0, 800, 600, 'city-silhouette');
     this.cityLayer.setOrigin(0, 0);
     this.cityLayer.setAlpha(0.7);
     this.cityLayer.setDepth(1);
 
-    // Ground strip (near layer, depth 2) — use cached texture from BootScene
+    // Ground strip (near layer, depth 2) — cached TileSprite from BootScene
     this.groundLayer = this.add.tileSprite(0, 540, 400, 60, 'ground-texture');
     this.groundLayer.setOrigin(0, 0);
     this.groundLayer.setDepth(2);
   }
 
-  scrollBackground(delta) {
+  scrollClouds(delta) {
     const dt = delta / 1000;
-    // Scroll clouds at their individual speeds
     for (const cloud of this.clouds) {
       cloud.gfx.x -= cloud.speed * dt;
-      // Wrap around when fully off-screen left
       if (cloud.gfx.x < -cloud.width) {
         cloud.gfx.x = 400 + Math.random() * 100;
       }
     }
-    // Scroll TileSprites for seamless parallax
+  }
+
+  scrollBackground(delta) {
+    const dt = delta / 1000;
     this.cityLayer.tilePositionX += Math.abs(PHYSICS.PIPE_SPEED) * 0.5 * dt;
     this.groundLayer.tilePositionX += Math.abs(PHYSICS.PIPE_SPEED) * dt;
   }
 
-  // --- Task 6.1: Nailong sprite with arcade physics body and circular hitbox ---
+  // =========================================================================
+  // NAILONG CHARACTER
+  // =========================================================================
 
   setupNailong() {
-    // Create Nailong as a physics sprite
-    this.nailong = this.physics.add.sprite(200, 300, 'nailong');
+    // Create Nailong as a physics sprite, scaled to 48x48 display size
+    this.nailong = this.physics.add.sprite(200, 280, 'nailong');
+    this.nailong.setDisplaySize(48, 48);
     this.nailong.setDepth(5);
 
-    // Set circular hitbox: radius = 60% of half-width, centered via offset
-    const spriteWidth = this.nailong.width;
-    const radius = Math.floor(spriteWidth * 0.3); // 60% of half-width
-    const offset = (spriteWidth - radius * 2) / 2;
-    this.nailong.body.setCircle(radius, offset, offset);
+    // Set circular hitbox: radius = 60% of half-width in texture space
+    const textureWidth = this.nailong.width;
+    const textureRadius = Math.floor(textureWidth * 0.3);
+    const textureOffset = (textureWidth - textureRadius * 2) / 2;
+    this.nailong.body.setCircle(textureRadius, textureOffset, textureOffset);
 
     // Initially disable gravity (enable when gameplay starts)
     this.nailong.body.allowGravity = false;
 
-    // Set world bounds (0, 0, 400, 540) — ceiling at 0, floor at 540 (ground top)
+    // Set world bounds — ceiling at 0, floor at 540 (ground top)
     this.physics.world.setBounds(0, 0, 400, 540);
     this.nailong.setCollideWorldBounds(true);
     this.nailong.body.onWorldBounds = true;
 
-    // On worldbounds event, trigger game-over (covers both ceiling and ground)
-    this.physics.world.on('worldbounds', (body, up, down, left, right) => {
+    // On worldbounds event, trigger game-over
+    this.physics.world.on('worldbounds', (body) => {
       if (body.gameObject === this.nailong) {
         this.gameOver();
       }
     });
 
-    // --- Task 6.2: Rotation animation state ---
+    // Rotation animation state
     this.flapTweenActive = false;
     this.currentRotationTween = null;
 
-    // --- Task 6.3: Trail sprite pool ---
+    // Trail sprite pool
     this.trailSprites = [];
     for (let i = 0; i < 5; i++) {
       const trail = this.add.sprite(0, 0, 'nailong');
+      trail.setDisplaySize(48, 48);
       trail.setAlpha(0);
+      trail.setVisible(false);
       trail.setDepth(4);
       this.trailSprites.push(trail);
     }
@@ -162,22 +194,14 @@ class PlayScene extends Phaser.Scene {
     this.lastTrailTime = 0;
   }
 
-  /**
-   * Safety net boundary check called each frame during active gameplay.
-   * Catches any edge case where the worldbounds event might not fire.
-   */
   checkBoundaryCollision() {
     const centerY = this.nailong.body.center.y;
     const radius = this.nailong.body.radius;
-
     if (centerY + radius >= 540 || centerY - radius <= 0) {
       this.gameOver();
     }
   }
 
-  /**
-   * Game-over: freeze motion, play death animation, then transition to GameOverScene.
-   */
   gameOver() {
     if (!this.isPlaying) return;
     this.isPlaying = false;
@@ -191,6 +215,18 @@ class PlayScene extends Phaser.Scene {
       pipe.topBody.body.velocity.x = 0;
       pipe.bottomBody.body.velocity.x = 0;
     });
+
+    // Kill all trail tweens
+    for (const trail of this.trailSprites) {
+      this.tweens.killTweensOf(trail);
+      trail.setVisible(false);
+    }
+
+    // Kill rotation tween if active
+    if (this.currentRotationTween) {
+      this.currentRotationTween.stop();
+      this.currentRotationTween = null;
+    }
 
     // Update high score
     const highScore = ScoreManager.updateHighScore(this.score);
@@ -211,32 +247,55 @@ class PlayScene extends Phaser.Scene {
     });
   }
 
-  // --- Task 5.2: Start screen overlay with Nailong idle animation ---
+  // =========================================================================
+  // START SCREEN
+  // =========================================================================
 
   showStartScreen() {
-    // Title text
-    this.titleText = this.add.text(200, 180, 'Flappy Kiro', {
+    // Title text — themed green with dark stroke
+    this.titleText = this.add.text(200, 140, 'Flappy Kiro', {
       fontFamily: 'monospace',
-      fontSize: '32px',
+      fontSize: '40px',
       fontStyle: 'bold',
-      color: '#ffffff'
+      color: '#4de64d',
+      stroke: '#1a6b1a',
+      strokeThickness: 4
     });
     this.titleText.setOrigin(0.5);
     this.titleText.setDepth(10);
 
-    // Instruction text
-    this.instructionText = this.add.text(200, 420, 'Press SPACE, UP, Click, or Tap to start', {
+    // Title float animation
+    this.titleTween = this.tweens.add({
+      targets: this.titleText,
+      y: this.titleText.y - 6,
+      duration: 1200,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
+
+    // Instruction text — pulsing alpha
+    this.instructionText = this.add.text(200, 460, 'Tap or Press SPACE to start', {
       fontFamily: 'monospace',
-      fontSize: '14px',
+      fontSize: '13px',
       color: '#ffffff'
     });
     this.instructionText.setOrigin(0.5);
     this.instructionText.setDepth(10);
 
-    // Nailong idle bob tween
+    this.instructionTween = this.tweens.add({
+      targets: this.instructionText,
+      alpha: 0.3,
+      duration: 800,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
+
+    // Nailong idle bob tween — 8px amplitude for visibility at 48px size
     this.idleTween = this.tweens.add({
       targets: this.nailong,
-      y: this.nailong.y - 4,
+      y: this.nailong.y - 8,
       duration: 600,
       yoyo: true,
       repeat: -1,
@@ -244,7 +303,9 @@ class PlayScene extends Phaser.Scene {
     });
   }
 
-  // --- Task 5.3: Input handling and flap mechanics ---
+  // =========================================================================
+  // INPUT
+  // =========================================================================
 
   setupInput() {
     this.input.keyboard.on('keydown-SPACE', () => this.flap());
@@ -252,9 +313,6 @@ class PlayScene extends Phaser.Scene {
     this.input.on('pointerdown', () => this.flap());
   }
 
-  /**
-   * Flap handler — transitions from start screen or applies upward impulse during gameplay.
-   */
   flap() {
     if (!this.isPlaying) {
       this.startGameplay();
@@ -264,22 +322,18 @@ class PlayScene extends Phaser.Scene {
     this.nailong.body.velocity.y = PHYSICS.FLAP_VELOCITY;
     this.sound.play('jump');
 
-    // --- Task 6.2: Rotation kick animation ---
+    // Rotation kick animation
     this.flapTweenActive = true;
-
-    // Kill any existing rotation tween
     if (this.currentRotationTween) {
       this.currentRotationTween.stop();
     }
 
-    // Upward kick to -15°
     this.currentRotationTween = this.tweens.add({
       targets: this.nailong,
       angle: -15,
       duration: 80,
       ease: 'Power1',
       onComplete: () => {
-        // Ease back to 0°, then release to falling interpolation
         this.currentRotationTween = this.tweens.add({
           targets: this.nailong,
           angle: 0,
@@ -293,28 +347,27 @@ class PlayScene extends Phaser.Scene {
     });
   }
 
-  /**
-   * Transition from start screen to active gameplay.
-   * Hides overlay, stops idle tween, enables physics, and applies first flap.
-   */
   startGameplay() {
     this.isPlaying = true;
 
-    // Stop idle bob and reset position
+    // Stop start screen tweens
     this.idleTween.stop();
-    this.nailong.y = 300;
+    this.titleTween.stop();
+    this.instructionTween.stop();
+    this.nailong.y = 280;
 
     // Hide start screen overlay
     this.titleText.setVisible(false);
     this.instructionText.setVisible(false);
 
-    // Enable gravity on the physics body
+    // Enable gravity
     this.nailong.body.allowGravity = true;
 
-    // Set lastSpawnTime to now so first pipe spawns after SPAWN_INTERVAL
+    // Set lastSpawnTime so first pipe spawns after SPAWN_INTERVAL
     this.lastSpawnTime = this.time.now;
 
     // Show score display
+    this.scoreBackdrop.setVisible(true);
     this.scoreText.setVisible(true);
     this.scoreTextShadow.setVisible(true);
 
@@ -323,44 +376,35 @@ class PlayScene extends Phaser.Scene {
     this.sound.play('jump');
   }
 
-  // --- Task 8.1: Pipe rendering uses standalone renderPipe() from pipeRenderer.js ---
-
-  // --- Task 8.2: Pipe spawning and scrolling ---
+  // =========================================================================
+  // PIPES
+  // =========================================================================
 
   setupPipes() {
     this.pipeGroup = this.physics.add.group();
     this.pipes = [];
     this.lastSpawnTime = Number.MAX_SAFE_INTEGER;
 
-    // Collision detection between Nailong and pipe group (overlap, not collider,
-    // to avoid physical separation forces — game-over triggers immediately)
+    // Overlap detection — game-over on contact
     this.physics.add.overlap(
       this.nailong,
       this.pipeGroup,
-      this.gameOver,
+      () => this.gameOver(),
       null,
       this
     );
   }
 
-  /**
-   * Check if it's time to spawn a new pipe pair based on elapsed time.
-   */
   spawnPipes(time) {
     if (time - this.lastSpawnTime > PipeManager.SPAWN_INTERVAL) {
       this.spawnPipePair(time);
     }
   }
 
-  /**
-   * Spawn a pipe pair at the right edge with physics bodies and graphics rendering.
-   * Uses PipeManager.calculateGapPosition() for randomized gap placement and
-   * renderPipe() from pipeRenderer.js for retro pixel-art visuals.
-   */
   spawnPipePair(time) {
     const PIPE_WIDTH = 52;
-    const pipeX = 420; // Spawn off-screen right (canvas width + buffer)
-    const gapY = PipeManager.calculateGapPosition(540); // Use ground Y as effective height
+    const pipeX = 420;
+    const gapY = PipeManager.calculateGapPosition(540);
     const gapSize = PHYSICS.GAP_SIZE;
     const gapTop = gapY - gapSize / 2;
     const gapBottom = gapY + gapSize / 2;
@@ -369,18 +413,17 @@ class PlayScene extends Phaser.Scene {
     const topPipeGfx = this.add.graphics();
     const bottomPipeGfx = this.add.graphics();
 
-    // Render top pipe: from y=0 down to gapTop (cap at bottom, facing gap)
+    // Render pipes using pipeRenderer.js
     renderPipe(topPipeGfx, 0, 0, gapTop, true);
-    // Render bottom pipe: from y=0 down to (540 - gapBottom) height (cap at top, facing gap)
     renderPipe(bottomPipeGfx, 0, 0, 540 - gapBottom, false);
 
-    // Position graphics objects
+    // Position graphics
     topPipeGfx.setPosition(pipeX, 0);
     bottomPipeGfx.setPosition(pipeX, gapBottom);
     topPipeGfx.setDepth(3);
     bottomPipeGfx.setDepth(3);
 
-    // Create invisible physics bodies for collision detection
+    // Create invisible physics bodies for collision
     const topBody = this.physics.add.sprite(pipeX + PIPE_WIDTH / 2, gapTop / 2, 'pipe-body');
     topBody.setVisible(false);
     topBody.body.setSize(PIPE_WIDTH, gapTop);
@@ -398,7 +441,7 @@ class PlayScene extends Phaser.Scene {
     this.pipeGroup.add(topBody);
     this.pipeGroup.add(bottomBody);
 
-    // Scale-in tween for visual polish (scaleX 0.8 → 1.0 over 150ms)
+    // Scale-in tween for visual polish
     topPipeGfx.scaleX = 0.8;
     bottomPipeGfx.scaleX = 0.8;
     this.tweens.add({
@@ -408,7 +451,7 @@ class PlayScene extends Phaser.Scene {
       ease: 'Back.easeOut'
     });
 
-    // Track the pipe pair for scoring and cleanup
+    // Track pipe pair
     this.pipes.push({
       topGfx: topPipeGfx,
       bottomGfx: bottomPipeGfx,
@@ -422,20 +465,16 @@ class PlayScene extends Phaser.Scene {
     this.lastSpawnTime = time;
   }
 
-  /**
-   * Update pipe graphics positions to follow their physics bodies,
-   * and remove pipes that have scrolled off-screen.
-   */
   cleanOffscreenPipes() {
     for (let i = this.pipes.length - 1; i >= 0; i--) {
       const pipe = this.pipes[i];
 
-      // Sync graphics position to match physics body x
+      // Sync graphics to physics body position
       pipe.topGfx.x = pipe.topBody.x - pipe.width / 2;
       pipe.bottomGfx.x = pipe.bottomBody.x - pipe.width / 2;
       pipe.x = pipe.topBody.x - pipe.width / 2;
 
-      // Check if off-screen and destroy (kill tweens first to avoid errors)
+      // Remove off-screen pipes
       if (PipeManager.isPipeOffscreen(pipe)) {
         this.tweens.killTweensOf(pipe.topGfx);
         this.tweens.killTweensOf(pipe.bottomGfx);
@@ -448,35 +487,43 @@ class PlayScene extends Phaser.Scene {
     }
   }
 
+  // =========================================================================
+  // UI
+  // =========================================================================
+
   setupUI() {
-    // Task 9.3: Score display with retro pixel-art style (shadow + white text)
+    // Score backdrop — semi-transparent dark panel
+    this.scoreBackdrop = this.add.graphics();
+    this.scoreBackdrop.fillStyle(0x000000, 0.3);
+    this.scoreBackdrop.fillRoundedRect(168, 10, 64, 44, 8);
+    this.scoreBackdrop.setDepth(10.5);
+    this.scoreBackdrop.setVisible(false);
+
+    // Score shadow
     this.scoreTextShadow = this.add.text(202, 32, '0', {
       fontFamily: 'monospace',
-      fontSize: '28px',
+      fontSize: '32px',
       fontStyle: 'bold',
       color: '#000000'
     });
     this.scoreTextShadow.setOrigin(0.5);
     this.scoreTextShadow.setDepth(11);
 
+    // Score text
     this.scoreText = this.add.text(200, 30, '0', {
       fontFamily: 'monospace',
-      fontSize: '28px',
+      fontSize: '32px',
       fontStyle: 'bold',
       color: '#ffffff'
     });
     this.scoreText.setOrigin(0.5);
     this.scoreText.setDepth(12);
 
-    // Initially hidden (show when playing)
+    // Initially hidden
     this.scoreText.setVisible(false);
     this.scoreTextShadow.setVisible(false);
   }
 
-  /**
-   * Task 9.3: Check if Nailong has passed any pipe pairs and increment score.
-   * Uses leftmost edge of Nailong's hitbox vs rightmost edge of pipe body.
-   */
   checkScore() {
     const nailongLeftEdge = this.nailong.x - this.nailong.body.radius;
 
