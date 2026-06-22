@@ -5,6 +5,7 @@ class PlayScene extends Phaser.Scene {
 
   create() {
     this.isPlaying = false;
+    this.gracePeriod = false;
     this.score = 0;
     this.highScore = ScoreManager.getHighScore();
     this.setupBackground();
@@ -13,6 +14,19 @@ class PlayScene extends Phaser.Scene {
     this.setupInput();
     this.setupUI();
     this.showStartScreen();
+
+    // DEBUG TEST - draw a simple rectangle at top of screen
+    const testRect = this.add.rectangle(200, 50, 52, 100, 0xff0000);
+    testRect.setDepth(20);
+    testRect.setAlpha(1);
+    console.log('TEST RECT created at:', testRect.x, testRect.y);
+
+    // DEBUG TEST - draw a container at top of screen
+    const testContainer = this.add.container(300, 0);
+    const innerRect = this.add.rectangle(26, 50, 52, 100, 0x00ff00);
+    testContainer.add(innerRect);
+    testContainer.setDepth(20);
+    console.log('TEST CONTAINER created at:', testContainer.x, testContainer.y);
   }
 
   update(time, delta) {
@@ -45,8 +59,8 @@ class PlayScene extends Phaser.Scene {
       this.nailong.angle = Phaser.Math.Linear(this.nailong.angle, targetAngle, 0.1);
     }
 
-    // Trail effect
-    if (time - this.lastTrailTime > 80) {
+    // Trail effect (only during active gameplay)
+    if (this.isPlaying && time - this.lastTrailTime > 80) {
       this.lastTrailTime = time;
       const trail = this.trailSprites[this.trailIndex];
       this.tweens.killTweensOf(trail);
@@ -166,15 +180,6 @@ class PlayScene extends Phaser.Scene {
 
     // Set world bounds — ceiling at 0, floor at 540 (ground top)
     this.physics.world.setBounds(0, 0, 400, 540);
-    this.nailong.setCollideWorldBounds(true);
-    this.nailong.body.onWorldBounds = true;
-
-    // On worldbounds event, trigger game-over
-    this.physics.world.on('worldbounds', (body) => {
-      if (body.gameObject === this.nailong) {
-        this.gameOver();
-      }
-    });
 
     // Rotation animation state
     this.flapTweenActive = false;
@@ -183,7 +188,7 @@ class PlayScene extends Phaser.Scene {
     // Trail sprite pool
     this.trailSprites = [];
     for (let i = 0; i < 5; i++) {
-      const trail = this.add.sprite(0, 0, 'nailong');
+      const trail = this.add.sprite(-200, -200, 'nailong');
       trail.setDisplaySize(48, 48);
       trail.setAlpha(0);
       trail.setVisible(false);
@@ -195,9 +200,12 @@ class PlayScene extends Phaser.Scene {
   }
 
   checkBoundaryCollision() {
-    const centerY = this.nailong.body.center.y;
+    if (this.gracePeriod) return;
+    if (!this.isPlaying) return;
+    const y = this.nailong.y;
     const radius = this.nailong.body.radius;
-    if (centerY + radius >= 540 || centerY - radius <= 0) {
+    // Only kill if clearly outside bounds
+    if (y - radius <= 2 || y + radius >= 538) {
       this.gameOver();
     }
   }
@@ -230,6 +238,9 @@ class PlayScene extends Phaser.Scene {
 
     // Update high score
     const highScore = ScoreManager.updateHighScore(this.score);
+
+    // Play game-over sound immediately at moment of death
+    this.sound.play('game_over');
 
     // Death animation: rotate 360° + fade to 0.3 over 600ms
     this.tweens.add({
@@ -348,17 +359,21 @@ class PlayScene extends Phaser.Scene {
   }
 
   startGameplay() {
+    this.gracePeriod = true;
     this.isPlaying = true;
 
     // Stop start screen tweens
     this.idleTween.stop();
     this.titleTween.stop();
     this.instructionTween.stop();
-    this.nailong.y = 280;
 
     // Hide start screen overlay
     this.titleText.setVisible(false);
     this.instructionText.setVisible(false);
+
+    // Reset Nailong position and physics body
+    this.nailong.body.reset(100, 300);
+    this.nailong.body.velocity.y = 0;
 
     // Enable gravity
     this.nailong.body.allowGravity = true;
@@ -374,6 +389,9 @@ class PlayScene extends Phaser.Scene {
     // Apply first flap
     this.nailong.body.velocity.y = PHYSICS.FLAP_VELOCITY;
     this.sound.play('jump');
+
+    // Grace period — ignore boundary checks for 500ms
+    this.time.delayedCall(500, () => { this.gracePeriod = false; });
   }
 
   // =========================================================================
@@ -385,11 +403,11 @@ class PlayScene extends Phaser.Scene {
     this.pipes = [];
     this.lastSpawnTime = Number.MAX_SAFE_INTEGER;
 
-    // Overlap detection — game-over on contact
+    // Overlap detection — game-over on contact (no physics push)
     this.physics.add.overlap(
       this.nailong,
       this.pipeGroup,
-      () => this.gameOver(),
+      () => { this.gameOver(); },
       null,
       this
     );
@@ -409,19 +427,28 @@ class PlayScene extends Phaser.Scene {
     const gapTop = gapY - gapSize / 2;
     const gapBottom = gapY + gapSize / 2;
 
-    // Create Graphics objects for visual rendering
-    const topPipeGfx = this.add.graphics();
-    const bottomPipeGfx = this.add.graphics();
+    console.log('=== SPAWNING PIPE PAIR ===');
+    console.log('gapY:', gapY);
+    console.log('gapTop:', gapTop);
+    console.log('gapBottom:', gapBottom);
+    console.log('topPipe height:', gapTop);
+    console.log('bottomPipe height:', 540 - gapBottom);
 
-    // Render pipes using pipeRenderer.js
-    renderPipe(topPipeGfx, 0, 0, gapTop, true);
-    renderPipe(bottomPipeGfx, 0, 0, 540 - gapBottom, false);
+    // Create pipe visuals using Containers (avoids Graphics culling bug)
+    const topVisual = this.createPipeVisual(pipeX, 0, PIPE_WIDTH, gapTop, true);
+    const bottomVisual = this.createPipeVisual(pipeX, gapBottom, PIPE_WIDTH, 540 - gapBottom, false);
 
-    // Position graphics
-    topPipeGfx.setPosition(pipeX, 0);
-    bottomPipeGfx.setPosition(pipeX, gapBottom);
-    topPipeGfx.setDepth(3);
-    bottomPipeGfx.setDepth(3);
+    console.log('topVisual x:', topVisual.x);
+    console.log('topVisual y:', topVisual.y);
+    console.log('topVisual depth:', topVisual.depth);
+    console.log('topVisual visible:', topVisual.visible);
+    console.log('topVisual alpha:', topVisual.alpha);
+    console.log('topVisual list count:', topVisual.list ? topVisual.list.length : 'NOT A CONTAINER');
+
+    console.log('bottomVisual x:', bottomVisual.x);
+    console.log('bottomVisual y:', bottomVisual.y);
+    console.log('bottomVisual depth:', bottomVisual.depth);
+    console.log('bottomVisual visible:', bottomVisual.visible);
 
     // Create invisible physics bodies for collision
     const topBody = this.physics.add.sprite(pipeX + PIPE_WIDTH / 2, gapTop / 2, 'pipe-body');
@@ -441,20 +468,10 @@ class PlayScene extends Phaser.Scene {
     this.pipeGroup.add(topBody);
     this.pipeGroup.add(bottomBody);
 
-    // Scale-in tween for visual polish
-    topPipeGfx.scaleX = 0.8;
-    bottomPipeGfx.scaleX = 0.8;
-    this.tweens.add({
-      targets: [topPipeGfx, bottomPipeGfx],
-      scaleX: 1.0,
-      duration: 150,
-      ease: 'Back.easeOut'
-    });
-
     // Track pipe pair
     this.pipes.push({
-      topGfx: topPipeGfx,
-      bottomGfx: bottomPipeGfx,
+      topVisual: topVisual,
+      bottomVisual: bottomVisual,
       topBody: topBody,
       bottomBody: bottomBody,
       x: pipeX,
@@ -465,21 +482,72 @@ class PlayScene extends Phaser.Scene {
     this.lastSpawnTime = time;
   }
 
+  createPipeVisual(x, y, width, height, isTop) {
+    const container = this.add.container(x, y);
+
+    // Main dark body
+    const body = this.add.rectangle(width / 2, height / 2, width, height, 0x1a1a2e);
+    body.setStrokeStyle(2, 0x2a2a4e);
+    container.add(body);
+
+    // Ledge facing the gap
+    const ledgeY = isTop ? height - 3 : 3;
+    const ledge = this.add.rectangle(width / 2, ledgeY, width + 8, 6, 0x444466);
+    container.add(ledge);
+
+    // Neon billboards
+    const COLORS = [0xff00ff, 0x00ffff, 0xffff00, 0xff6600];
+    const BILL_H = 18;
+    const BILL_GAP = 8;
+    const startY = isTop ? height - 6 - BILL_GAP - BILL_H : 6 + BILL_GAP;
+
+    for (let i = 0; i < COLORS.length; i++) {
+      const by = isTop
+        ? startY - i * (BILL_H + BILL_GAP)
+        : startY + i * (BILL_H + BILL_GAP);
+
+      if (by < 0 || by + BILL_H > height) break;
+
+      // Glow
+      const glow = this.add.rectangle(width / 2, by + BILL_H / 2, width + 8, BILL_H + 4, COLORS[i]);
+      glow.setAlpha(0.3);
+      container.add(glow);
+
+      // Billboard with neon border
+      const bill = this.add.rectangle(width / 2, by + BILL_H / 2, width, BILL_H, 0x0a0a1e);
+      bill.setStrokeStyle(2, COLORS[i]);
+      container.add(bill);
+
+      // Fake text lines
+      const line1 = this.add.rectangle(width / 2 - 4, by + 6, width - 20, 2, COLORS[i]);
+      line1.setAlpha(0.7);
+      container.add(line1);
+      const line2 = this.add.rectangle(width / 2 - 8, by + 12, width - 28, 2, COLORS[i]);
+      line2.setAlpha(0.7);
+      container.add(line2);
+    }
+
+    container.setDepth(3);
+    return container;
+  }
+
   cleanOffscreenPipes() {
     for (let i = this.pipes.length - 1; i >= 0; i--) {
       const pipe = this.pipes[i];
 
-      // Sync graphics to physics body position
-      pipe.topGfx.x = pipe.topBody.x - pipe.width / 2;
-      pipe.bottomGfx.x = pipe.bottomBody.x - pipe.width / 2;
+      // Sync visual containers to physics body position
+      pipe.topVisual.x = pipe.topBody.x - pipe.width / 2;
+      pipe.bottomVisual.x = pipe.bottomBody.x - pipe.width / 2;
       pipe.x = pipe.topBody.x - pipe.width / 2;
+      if (i === 0) {
+        console.log('topVisual x after sync:', pipe.topVisual.x);
+        console.log('bottomVisual x after sync:', pipe.bottomVisual.x);
+      }
 
       // Remove off-screen pipes
       if (PipeManager.isPipeOffscreen(pipe)) {
-        this.tweens.killTweensOf(pipe.topGfx);
-        this.tweens.killTweensOf(pipe.bottomGfx);
-        pipe.topGfx.destroy();
-        pipe.bottomGfx.destroy();
+        pipe.topVisual.destroy();
+        pipe.bottomVisual.destroy();
         pipe.topBody.destroy();
         pipe.bottomBody.destroy();
         this.pipes.splice(i, 1);
@@ -525,7 +593,8 @@ class PlayScene extends Phaser.Scene {
   }
 
   checkScore() {
-    const nailongLeftEdge = this.nailong.x - this.nailong.body.radius;
+    // Nailong's left edge: x position minus half the display width (24px)
+    const nailongLeftEdge = this.nailong.x - 24;
 
     for (const pipe of this.pipes) {
       if (pipe.scored) continue;
@@ -539,5 +608,9 @@ class PlayScene extends Phaser.Scene {
         this.scoreTextShadow.setText(this.score.toString());
       }
     }
+  }
+
+  shutdown() {
+    // Scene cleanup — no persistent listeners to remove
   }
 }
