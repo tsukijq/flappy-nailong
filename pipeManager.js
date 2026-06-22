@@ -6,11 +6,15 @@ const PipeManager = {
   /** Pixels between top and bottom pipe (gap height) */
   GAP_SIZE: 150,
 
-  /** Minimum Y position for gap center */
-  MIN_GAP_Y: 100,
+  /** Minimum Y position for gap center (ensures min 60px pipe segment above gap) */
+  get MIN_GAP_Y() {
+    return Math.floor(PHYSICS.GAP_SIZE / 2) + 60;
+  },
 
-  /** Maximum Y position for gap center */
-  MAX_GAP_Y: 500,
+  /** Maximum Y position for gap center (ensures min 60px pipe segment below gap) */
+  get MAX_GAP_Y() {
+    return 540 - Math.floor(PHYSICS.GAP_SIZE / 2) - 60;
+  },
 
   /** Horizontal pipe speed in px/s (negative = leftward) */
   PIPE_SPEED: -200,
@@ -28,7 +32,7 @@ const PipeManager = {
    */
   calculateGapPosition(canvasHeight) {
     const min = this.MIN_GAP_Y;
-    const max = canvasHeight - this.MIN_GAP_Y;
+    const max = this.MAX_GAP_Y;
     return Phaser.Math.Between(min, max);
   },
 

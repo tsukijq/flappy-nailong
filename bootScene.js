@@ -30,12 +30,18 @@ class BootScene extends Phaser.Scene {
 
   generateGroundTexture() {
     const graphics = this.make.graphics({ x: 0, y: 0, add: false });
-    // Grass strip
+    // Grass highlight (lighter top edge)
+    graphics.fillStyle(0x4da64d);
+    graphics.fillRect(0, 0, 400, 3);
+    // Grass strip (darker base)
     graphics.fillStyle(0x2d6b2d);
-    graphics.fillRect(0, 0, 400, 8);
+    graphics.fillRect(0, 3, 400, 5);
     // Dirt body
     graphics.fillStyle(0x8b5e3c);
-    graphics.fillRect(0, 8, 400, 52);
+    graphics.fillRect(0, 8, 400, 44);
+    // Darker dirt bottom
+    graphics.fillStyle(0x6b4423);
+    graphics.fillRect(0, 52, 400, 8);
     graphics.generateTexture('ground-texture', 400, 60);
     graphics.destroy();
   }

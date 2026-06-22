@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "name": "Canvas & memory quality check",
+  "description": "Manually triggered code quality review focused on Canvas API usage efficiency, event handler optimization, and memory management. Checks for proper save/restore budgeting, batched draw calls, event listener cleanup on scene transitions, object pool usage, and prevention of memory leaks from undestroyed game objects.",
+  "version": "1",
+  "when": {
+    "type": "userTriggered"
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Review all .js files for code quality issues related to Canvas API usage, event handlers, and memory management. Report violations with file, location, and fix.\n\n**Canvas API Usage:**\n- ctx.save()/ctx.restore() pairs: max 5 per frame (only for rotated sprites). Flag any usage inside loops.\n- State batching: fillStyle/strokeStyle should be set once before a loop, not inside it.\n- Off-screen canvas caching: complex procedural draws (pipes, textures) should use generateTexture() once, not redraw every frame.\n- fillGradientStyle: should only be called in setup/create, never in update/render loops.\n- Graphics objects that don't change should be generated as textures in BootScene.\n\n**Event Handler Optimization:**\n- Event listeners registered in create() must not accumulate across scene restarts. Check for listeners that should use `once: true` or are removed in shutdown.\n- Phaser keyboard/pointer events should use scene-scoped listeners (this.input), not document-level addEventListener (which persists across scene changes).\n- No anonymous arrow functions as listeners if they need to be removable later.\n- World bounds listener should check `body.gameObject === this.nailong` to avoid triggering on pipe bodies.\n\n**Memory Management:**\n- Destroyed objects: verify splice from tracking arrays (this.pipes, this.clouds, this.trailSprites) immediately after destroy().\n- Tween cleanup: tweens on destroyed targets cause errors. Verify tweens are stopped/removed before target destruction.\n- Graphics objects: must call .destroy() after generateTexture() in BootScene. Check for orphaned Graphics.\n- Phaser groups: destroyed sprites must be removed from groups (this.pipeGroup).\n- Object pools: trail sprites and particle effects should reuse, not create/destroy.\n- Scene shutdown: verify no dangling references survive scene transitions (timers, tweens, event listeners).\n- No closures capturing scene references that could prevent GC after scene change.\n\nReport each issue with severity (critical/warning/info), file location, and concrete fix."
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "name": "Enforce game coding standards",
+  "description": "Manually triggered review that checks all JS files for game coding standards compliance: class naming conventions (PascalCase for classes, camelCase for methods/variables, UPPER_SNAKE for constants), performance patterns (no allocations in update loop, object pools used for particles/trails, setVisible over setAlpha(0), tweens killed before replacement), and architecture patterns (scenes extend Phaser.Scene, physics bodies configured per steering docs, proper depth layering).",
+  "version": "1",
+  "when": {
+    "type": "userTriggered"
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Review all .js files in the project for compliance with game coding standards. Check and report violations for:\n\n**Naming Conventions:**\n- Classes: PascalCase (e.g., PlayScene, WallObstacle, ScoreManager)\n- Methods/functions: camelCase (e.g., setupPipes, checkScore, spawnPipePair)\n- Constants: UPPER_SNAKE_CASE (e.g., PHYSICS, PIPE_SPEED, GAP_SIZE)\n- Private/internal: prefix with underscore (e.g., _score, _createGraphics)\n\n**Performance Patterns:**\n- No `new` keyword inside update() or render loops (use object pools)\n- Particle/trail sprites use pools, not create/destroy each frame\n- Use `setVisible(false)` instead of `setAlpha(0)` for hidden objects\n- Kill existing tweens before starting replacements (prevent stacking)\n- Destroyed objects removed from tracking arrays immediately\n- No string concatenation in hot loops\n\n**Architecture Patterns:**\n- Scene classes extend Phaser.Scene with correct super() key\n- Physics bodies: allowGravity=false for non-player objects, immovable=true for obstacles\n- Depth layering follows visual-design.md (0=sky, 0.5=clouds, 1=city, 2=ground, 3=pipes, 4=trail, 5=character, 10+=UI)\n- All procedural textures generated in BootScene and cached via generateTexture()\n- Game state managed via isPlaying flag, not scene restarts mid-gameplay\n\nReport any violations found with file name, line reference, and suggested fix."
+  }
+}

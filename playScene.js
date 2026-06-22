@@ -264,7 +264,7 @@ class PlayScene extends Phaser.Scene {
 
   showStartScreen() {
     // Title text — themed green with dark stroke
-    this.titleText = this.add.text(200, 140, 'Flappy Kiro', {
+    this.titleText = this.add.text(200, 140, 'Flappy Nailong', {
       fontFamily: 'monospace',
       fontSize: '40px',
       fontStyle: 'bold',

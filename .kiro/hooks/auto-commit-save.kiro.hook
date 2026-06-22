@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "name": "Auto-commit on save",
+  "description": "When a file is saved, automatically stage it and create a local commit with a descriptive message based on the changes. Never pushes to remote.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": [
+      "*.js",
+      "*.html",
+      "*.md",
+      "*.json",
+      "*.css"
+    ]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "A file was just saved. Stage ONLY this specific file with `git add`, then create a local commit with a short descriptive message summarizing what changed in the file. Use `git diff --cached` to understand the changes for the commit message. Keep the message under 72 characters, in imperative mood (e.g., \"Add fullscreen mode on first interaction\"). NEVER run git push — only local commits."
+  }
+}
