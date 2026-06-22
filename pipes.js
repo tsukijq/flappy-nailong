@@ -68,7 +68,7 @@ function renderPipe(graphics, x, y, height, isTop) {
       graphics.fillStyle(0x0a0a1e);
       graphics.fillRect(bodyX, billboardY, PIPE_WIDTH, BILLBOARD_HEIGHT);
       // Neon border
-      graphics.lineStyle(2, color);
+      graphics.lineStyle(2, color);x``
       graphics.strokeRect(bodyX, billboardY, PIPE_WIDTH, BILLBOARD_HEIGHT);
       // Fake text lines
       graphics.fillStyle(color, 0.7);
